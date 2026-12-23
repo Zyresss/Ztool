@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+build/
+dist/
+# Personal project list, created by the app
+ztool_projects.json
+ztool_projects.json.*

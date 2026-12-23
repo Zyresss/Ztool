@@ -1,35 +1,57 @@
-# this contains loading and saving data to a file, and also the data structure for the project
 import json
-from ztool.project_st import Project
-from pathlib import Path
+import os
+import shutil
 from dataclasses import asdict
+from pathlib import Path
 
-class Storage:
-    def __init__(self, path_file: Path):
-        self.path_file = path_file
-    def load(self) -> list[Project]:
-        if not self.path_file.exists():
+from ztool.models import ProjectEntry
+
+
+class ProjectRepository:
+    def __init__(self, data_file: Path):
+        self.data_file = data_file
+
+    def load(self) -> list[ProjectEntry]:
+        if not self.data_file.exists():
             return []
+
+        # An unreadable file (OSError) is raised to the caller: treating it as
+        # "no projects" would wipe the menu and then overwrite the file.
         try:
-            raw = json.loads(self.path_file.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            raw = json.loads(self.data_file.read_text(encoding="utf-8-sig"))
+        except ValueError:
+            self._backup_corrupt_file()
             return []
-        if not isinstance(raw,list):
+
+        if not isinstance(raw, list): # this function is really just for type checking, but it also serves as a sanity check for the data structure. If the root element isn't a list, then something is very wrong with the data and we should just return an empty list instead of trying to parse it.
+            self._backup_corrupt_file()
             return []
-        projects: list[Project] = []
+
+        projects: list[ProjectEntry] = [] # its has 3 fields, 
         for item in raw:
             if not isinstance(item, dict):
                 continue
-            name = str(item.get("name", "")).strip() #strip removes leading and trailing whitespace characters from the name string, ensuring that the project name is clean and does not contain any unintended spaces.
-            path = str(item.get("path", "")).strip()
-            icon = str(item.get("icon", "")).strip()
+
+            name = str(item.get("name") or "").strip()
+            path = str(item.get("path") or "").strip()
+            icon = str(item.get("icon") or "").strip()
+
             if name and path:
-                projects.append(Project(name=name, path=path, icon=icon))
+                projects.append(ProjectEntry(name=name, path=path, icon=icon))
+
         return projects
-    
-    def save(self, projects: list[Project]) -> None:
-        data = [asdict(project) for project in projects] # asdict 
-        self.path_file.write_text(
-            json.dumps(data, indent=4, ensure_ascii=False), # ensure_ascii=False allows the JSON encoder to output non-ASCII characters as they are, instead of escaping them with Unicode escape sequences. This is particularly useful when dealing with project names or paths that may contain characters from various languages, ensuring that the data is stored in a human-readable format without losing any information.
+
+    def save(self, projects: list[ProjectEntry]) -> None:
+        payload = [asdict(project) for project in projects]
+        self.data_file.parent.mkdir(parents=True, exist_ok=True)
+
+        # Write to a side file first so a crash never leaves a half-written list.
+        temp_file = self.data_file.with_name(self.data_file.name + ".tmp")
+        temp_file.write_text(
+            json.dumps(payload, indent=4, ensure_ascii=False),
             encoding="utf-8",
         )
+        os.replace(temp_file, self.data_file)
+
+    def _backup_corrupt_file(self) -> None:
+        shutil.copy2(self.data_file, self.data_file.with_name(self.data_file.name + ".bak"))
